@@ -3,7 +3,7 @@ from uuid import UUID
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, UploadFile, Response, HTTPException
 
 from config import Settings
 from db import DbConnection
@@ -58,3 +58,27 @@ def upload_photo(plot_id: UUID, file: UploadFile, conn: DbConnection):
 
     photo_repository.save_photo(conn, str(plot_id), key, file.content_type)
     return {"plot_id": plot_id, "key": key, "content_type": file.content_type}
+
+
+@router.get("/{plot_id}/photo")
+def download_photo(plot_id: UUID, conn: DbConnection):
+    get_plot_or_404(conn, plot_id)
+    
+    photo = photo_repository.get_photo(conn, str(plot_id))
+    if not photo:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    
+    # get the bucket and the region (503 if they are missing)
+    bucket, region = get_storage_settings()
+    
+    # download the object from S3; on any boto3 error, log it and answer 503
+    try:
+        s3 = boto3.client("s3", region_name=region)
+        s3_response = s3.get_object(Bucket=bucket, Key=photo["key"])
+        photo_data = s3_response['Body'].read()
+    except (BotoCoreError, ClientError) as exc:
+        logger.exception("Photo download from S3 failed for key %s", photo["key"])
+        raise storage_unavailable() from exc
+
+    # return the bytes with the stored content type
+    return Response(content=photo_data, media_type=photo["content_type"])
