@@ -6,7 +6,7 @@ from fastapi.exception_handlers import http_exception_handler
 from sqlalchemy.exc import SQLAlchemyError
 
 from db import describe_database_url, get_database_url, is_unavailable
-from routers import catalogues, farms, plots
+from routers import catalogues, farms, photos, plots
 
 logger = logging.getLogger(__name__)
 # uvicorn prints INFO lines only for its own loggers; "uvicorn.error" is its general log.
@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="AgroPilot registry-service", version="0.1.0", lifespan=lifespan)
 app.include_router(farms.router)
 app.include_router(plots.router)
+app.include_router(photos.router)
 app.include_router(catalogues.router)
 
 

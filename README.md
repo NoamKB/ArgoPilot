@@ -185,7 +185,8 @@ deployed many times:
    - creates the `agropilot-pg` container with the named volume `agropilot-pg-data` if it does not exist, otherwise
      makes sure it is running, and waits until PostgreSQL accepts connections;
    - runs `uv sync --locked` for the three Python services and writes their `.env` files from scratch: the registry's
-     with the PostgreSQL URL, weather's and planner's as a copy of `.env.example`;
+     with the PostgreSQL URL and the plot photo bucket and region, weather's and planner's as a copy of
+     `.env.example`;
    - runs `scripts.setup_postgres`, which adds missing tables and catalogue rows and never changes existing rows, and
      loads the demo farms and plots only when the database has no farms;
    - runs `npm ci` and `npm run build` for the frontend, with `.env.local` copied from `.env.example`;
@@ -196,6 +197,10 @@ deployed many times:
 
 Edit the unit files in the repository, not on the server: every deploy overwrites them in `/etc/systemd/system/`.
 The old SQLite database, `services/registry-service/registry.db`, is left on the instance untouched as a backup.
+
+Plot photos are stored in the S3 bucket `noam-agropilot-photos` (`us-east-1`). The instance has no AWS keys: the
+registry reaches S3 through an IAM role attached to the instance, which allows only `s3:PutObject` and `s3:GetObject`
+on that bucket. Without the role, the photo routes answer `503`.
 
 **GitHub settings** (Settings → Secrets and variables → Actions):
 

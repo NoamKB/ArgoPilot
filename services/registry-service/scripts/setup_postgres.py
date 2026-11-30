@@ -66,6 +66,15 @@ CREATE_SCHEMA_SQL = [
       UNIQUE (farm_id, name)
     )
     """,
+    # One photo per plot: the S3 key and its content type. Deleting a plot deletes this row;
+    # the object in S3 stays (the instance role cannot delete objects).
+    """
+    CREATE TABLE IF NOT EXISTS plot_photos (
+      plot_id      TEXT PRIMARY KEY REFERENCES plots(id) ON DELETE CASCADE,
+      key          TEXT NOT NULL,
+      content_type TEXT NOT NULL
+    )
+    """,
 ]
 
 # Copied exactly from seed_registry.sh. The two copies are kept in sync by hand (JL-005).
