@@ -2,7 +2,7 @@
 
 ## 1. What is this service?
 
-The AgroPilot registry stores farms and their plots, and serves read-only lists (catalogues) of crops, soils, and drip emitters. It is a FastAPI web API. It keeps its data in a SQLite file, `registry.db`, on a developer's machine, and in PostgreSQL in production (added in P2).
+The AgroPilot registry stores farms and their plots, and serves read-only lists (catalogues) of crops, soils, and drip emitters. It is a FastAPI web API. It keeps its data in a SQLite file, `registry.db`, on a developer's machine, and in PostgreSQL in production. Each plot can have one photo: the file goes to an S3 bucket, and the database keeps its key.
 
 `planner-service` reads a plot, its soil and its emitter from here, and the `frontend` reads the farms and plots. To run the whole system, see the [root README](../../README.md#run-the-whole-system-locally).
 
@@ -11,8 +11,9 @@ The AgroPilot registry stores farms and their plots, and serves read-only lists 
 | Farms | `POST`, `GET` `/v1/farms`, `GET`, `PATCH`, `DELETE` `/v1/farms/{id}`, and `GET` `/v1/farms/{id}/area` (total area of the farm's plots) |
 | Plots | `POST`, `GET` `/v1/plots` (optional `?farm_id=`) and `GET`, `PATCH`, `DELETE` `/v1/plots/{id}` |
 | Catalogues | `GET` `/v1/crops`, `/v1/soils`, `/v1/emitters`, each with `/{id}` |
+| Plot photos | `POST` `/v1/plots/{id}/photo` (form field `file`: JPEG, PNG or WebP, at most 5 MB; a new upload replaces the old photo) and `GET` `/v1/plots/{id}/photo` (the image itself) |
 
-Errors use FastAPI's default format, for example `{"detail": "Plot not found"}`.
+Errors use FastAPI's default format, for example `{"detail": "Plot not found"}`. The photo routes answer `503` `{"detail": "Photo storage unavailable"}` when S3 cannot be reached or its settings are missing.
 
 ## 2. Prerequisites
 
@@ -22,6 +23,7 @@ Errors use FastAPI's default format, for example `{"detail": "Plot not found"}`.
 | `sqlite3` command-line tool | creating the SQLite database, and the tests | `sqlite3 --version` (preinstalled on macOS) |
 | `curl` | the checks in this guide | `curl --version` |
 | Docker | PostgreSQL only: production, PostgreSQL tests, PostgreSQL benchmark | `docker info` |
+| AWS CLI with your own credentials, and an S3 bucket | plot photos only (the tests don't need them) | `aws sts get-caller-identity` |
 
 Python 3.12 is pinned in this folder's `.python-version`. uv uses it (uv ignores the `.python-version` at the repository root).
 
@@ -107,6 +109,20 @@ curl -X POST http://127.0.0.1:8000/v1/farms -H "Content-Type: application/json" 
 
 Expected: `{"id":"<new id>","name":"North farm"}` with status `201`. Request bodies need the `Content-Type: application/json` header; without it, the API returns `422`.
 
+### Plot photos (optional)
+
+Set `AWS_S3_BUCKET` and `AWS_REGION` in `.env` (see [Configuration](#6-configuration)) and restart the service. Then upload a photo to North block and download it again:
+
+```bash
+curl -i -F "file=@$HOME/Desktop/photo.png;type=image/png" http://127.0.0.1:8000/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002/photo
+curl -o downloaded.png http://127.0.0.1:8000/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002/photo
+aws s3 ls s3://<your bucket>/ --recursive
+```
+
+- The upload answers `201` with `{"plot_id": ..., "key": "<farm id>/<plot id>/photo", "content_type": "image/png"}`.
+- `-F "file=@…;type=…"` sends the file as a form field named `file`, with its content type. Only `image/jpeg`, `image/png` and `image/webp` are accepted.
+- Deleting a plot deletes its photo row. The object stays in S3: the service never deletes objects.
+
 ## 5. Run with PostgreSQL
 
 Production is PostgreSQL 17 in the Docker container `agropilot-pg`: database `registry`, port 5436, data in the Docker volume `agropilot-pg-data`. It is separate from the throwaway container the tests use (`agropilot-test-pg`, port 5435).
@@ -190,6 +206,10 @@ Put `# ` in front of the `DATABASE_URL` line in `.env`, then restart the service
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///<this folder>/registry.db` | The database. Unset or empty means the default SQLite file. |
+| `AWS_S3_BUCKET` | empty | The S3 bucket for plot photos. Without it, the photo routes answer `503`. |
+| `AWS_REGION` | empty | The bucket's region, for example `us-east-1`. Without it, the photo routes answer `503`. |
+
+AWS credentials never go in `.env`. boto3 finds them by itself: in `~/.aws/credentials` on a developer's machine, and from the IAM role attached to the EC2 instance in production.
 
 ```bash
 DATABASE_URL=sqlite:////absolute/path/to/registry.db             # SQLite; a relative path resolves from the current directory
@@ -223,6 +243,9 @@ uv run pytest
 Expected: the run ends with `passed` and some `skipped`. The skipped tests need PostgreSQL.
 
 Every test uses its own temporary SQLite file. Tests never read or change `registry.db`, and never use the `DATABASE_URL` from `.env`. Some tests start a real uvicorn process.
+
+- `uv run pytest -n auto` runs the tests in parallel, one worker per CPU core (pytest-xdist), as CI does.
+- The photo tests (`tests/test_photos.py`) use a fake S3 ([moto](https://docs.getmoto.org/)) with fake credentials, and point boto3 away from `~/.aws`, so they can never reach a real bucket.
 
 ### Tests on PostgreSQL
 

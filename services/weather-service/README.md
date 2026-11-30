@@ -204,8 +204,11 @@ maintained by pydantic, with the same API. Starlette's `TestClient` uses it too,
 ```bash
 uv run pytest            # all tests; no network, no .env needed
 uv run pytest --cov      # with branch coverage; fails below 100%
+uv run pytest -n auto    # in parallel, one worker per CPU core (pytest-xdist)
 ```
 
+- In CI, the `weather-test` job of `.github/workflows/ci.yaml` runs `pytest -n auto --cov` on every pull request and
+  uploads the HTML coverage report as the `weather-coverage-report` artifact, also when tests fail.
 - Tests use a fake Open-Meteo (`httpx2.MockTransport` in `tests/conftest.py`) and a clock they control, so
   freshness, stale answers and midnight are tested without waiting or calling the real provider.
 - Every test uses fixed settings from `tests/conftest.py`, never your `.env`.
