@@ -80,7 +80,10 @@ rm -f .env
   umask 077
   printf '%s\n' \
     '# Written by deploy/deploy.sh on every deploy. Do not edit it on the server.' \
-    "DATABASE_URL=postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@127.0.0.1:5436/registry" > .env
+    "DATABASE_URL=postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@127.0.0.1:5436/registry" \
+    '# Plot photos. Not secrets: S3 access comes from the instance IAM role, never from keys here.' \
+    'AWS_S3_BUCKET=noam-agropilot-photos' \
+    'AWS_REGION=us-east-1' > .env
 )
 
 log "registry-service: database"
