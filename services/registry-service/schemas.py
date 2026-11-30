@@ -60,6 +60,12 @@ class Farm(BaseModel):
     name: str
 
 
+class PhotoUploaded(BaseModel):
+    plot_id: UUID
+    key: str
+    content_type: str
+
+
 class FarmArea(BaseModel):
     farm_id: UUID
     total_area_m2: float
