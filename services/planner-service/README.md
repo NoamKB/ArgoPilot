@@ -251,8 +251,11 @@ The settings are read once at startup, so restart the service after changing `.e
 ```bash
 uv run pytest            # all tests; no network, no other service, no .env needed
 uv run pytest --cov      # with branch coverage; fails below 100%
+uv run pytest -n auto    # in parallel, one worker per CPU core (pytest-xdist)
 ```
 
+- In CI, the `planner-test` job of `.github/workflows/ci.yaml` runs `pytest -n auto --cov` on every pull request and
+  uploads the HTML coverage report as the `planner-coverage-report` artifact, also when tests fail.
 - `tests/test_engine.py` reproduces every value in the skill's
   [worked examples](../../.claude/skills/irrigation-calc-reference/references/worked-examples.md): Cases 1 to 3 and
   boundary cases B1 to B6.
