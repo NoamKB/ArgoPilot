@@ -59,11 +59,11 @@ jobs:
           name: registry-coverage-report
           path: services/registry-service/htmlcov/
 
-  registry-audit:
+  # Fails only on a critical advisory. uv audit fails on any advisory and its report has no
+  # severity, so its JSON report goes through .github/audit/audit_gate.py, which looks each id up
+  # in OSV. A high finding is printed and the job stays green.
+  python-audit:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: services/registry-service
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,8 +71,54 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      - name: Audit dependencies
-        run: uv audit --locked --preview-features audit-command
+      # The gate is proved on fixed reports first, so a clean lockfile still shows the threshold works.
+      - name: Gate fails on a critical finding (fixture)
+        run: |
+          if python3 .github/audit/audit_gate.py .github/audit/fixtures/uv-critical.json; then
+            echo "The gate passed a report with a critical finding"
+            exit 1
+          fi
+
+      - name: Gate passes when the worst finding is high (fixture)
+        run: python3 .github/audit/audit_gate.py .github/audit/fixtures/uv-high.json
+
+      # uv audit exits 1 on any advisory, hence "|| true": the gate decides. If uv itself fails,
+      # the report is empty or partial and the gate fails on it.
+      - name: Audit the three Python services
+        run: |
+          status=0
+          for service in registry-service weather-service planner-service; do
+            echo "== $service"
+            (cd "services/$service" && uv audit --locked --preview-features audit-command,json-output --output-format json) > "audit-$service.json" || true
+            python3 .github/audit/audit_gate.py "audit-$service.json" || status=1
+          done
+          exit $status
+
+  # Same gate for the frontend's npm report; npm's report already has a severity for each package.
+  frontend-audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The gate is proved on fixed reports first, so a clean lockfile still shows the threshold works.
+      - name: Gate fails on a critical finding (fixture)
+        run: |
+          if python3 .github/audit/audit_gate.py .github/audit/fixtures/npm-critical.json; then
+            echo "The gate passed a report with a critical finding"
+            exit 1
+          fi
+
+      - name: Gate passes when the worst finding is high (fixture)
+        run: python3 .github/audit/audit_gate.py .github/audit/fixtures/npm-high.json
+
+      # npm audit reads only package-lock.json, so there is no npm install. It exits 1 on any finding
+      # (the frontend has moderate ones), hence "|| true": the gate decides.
+      - name: Audit the frontend
+        working-directory: services/frontend
+        run: |
+          npm audit --json > audit-frontend.json || true
+          python3 ../../.github/audit/audit_gate.py audit-frontend.json
 
   # No database and no network: the tests replace Open-Meteo with a fake (MockTransport).
   weather-test:
