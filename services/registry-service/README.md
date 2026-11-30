@@ -294,15 +294,15 @@ This sends as many requests as 50 parallel connections can, to find limits and e
 
 ### CI
 
-`.github/workflows/registry-service.yaml` runs on every pull request into `main`:
+`.github/workflows/ci.yaml` runs on every pull request into `main`. For this service:
 
-- Job `test`: the coverage runs above, on SQLite and then on a PostgreSQL service container. It fails below 100% and uploads `htmlcov/` as the `coverage-report` artifact (at the bottom of the run's **Summary** page on GitHub).
-- Job `audit`: checks `uv.lock` for known vulnerabilities. To run it locally:
+- Job `registry-test`: the coverage runs above, on SQLite and then on a PostgreSQL service container, each with `pytest -n auto`. It fails below 100% and uploads `htmlcov/` as the `registry-coverage-report` artifact (at the bottom of the run's **Summary** page on GitHub), also when tests fail.
+- Job `python-audit`: checks `uv.lock` (and the other two Python services) for known vulnerabilities and fails only on a critical one. To run the plain audit locally:
   ```bash
   uv audit --locked --preview-features audit-command
   ```
   Expected: `Found no known vulnerabilities …`.
-- The `protect-main` ruleset requires a pull request, and both jobs must pass before a merge.
+- The `protect-main` ruleset requires a pull request, and every job of `ci.yaml` must pass before a merge.
 
 ## 9. Troubleshooting
 

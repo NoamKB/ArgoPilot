@@ -50,12 +50,34 @@ Open http://localhost:3000. You should see two farms with four plots, and a stat
 `up`. The four demo plots are out of season, so their pages say "No plan for this plot". To see a plan, add an
 in-season plot as in [Get a plan](../../README.md#get-a-plan-add-a-plot-that-is-in-season) in the root README.
 
-Checks (there are no frontend tests):
+Checks:
 
 ```bash
 npm run build                   # production build
 npm run lint                    # ESLint
 ```
+
+## UI test
+
+One Playwright test, [`tests/grower-flow.spec.ts`](tests/grower-flow.spec.ts), follows the grower's path in a real
+browser: open `/`, open North block, and see today's recommendation ("Water for … minutes" or "No irrigation today").
+It needs the whole system. [`.github/e2e/start_stack.sh`](../../.github/e2e/start_stack.sh) starts it on ports 8000–8002
+and 3000, with a fake Open-Meteo and a throwaway SQLite registry in which North block is in season:
+
+```bash
+# Terminal 1, from the repository root (stop anything on ports 8000-8002 and 3000 first)
+nvm use
+bash .github/e2e/start_stack.sh          # wait for "Stack is up"; Ctrl+C stops everything
+
+# Terminal 2
+cd services/frontend
+nvm use
+npx playwright install chromium          # first time only
+npx playwright test                      # or --ui to watch every step
+```
+
+The HTML report is in `playwright-report/` (`npx playwright show-report`). In CI the `ui-test` job runs the same
+script and uploads the report as the `playwright-report` artifact.
 
 ## Troubleshooting
 
