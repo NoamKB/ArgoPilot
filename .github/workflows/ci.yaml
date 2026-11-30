@@ -1,11 +1,13 @@
-name: registry-service
+name: ci
 
+# One pipeline for the whole system: every pull request into main runs these jobs, in parallel.
+# Each test job runs its suite in parallel too (pytest -n auto): every test has its own database and cache.
 on:
   pull_request:
     branches: [main]
 
 jobs:
-  test:
+  registry-test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,21 +43,23 @@ jobs:
 
       # Coverage is checked over both runs: some lines run only on SQLite, others only on PostgreSQL.
       - name: Run tests on SQLite
-        run: uv run pytest --cov --cov-fail-under=0 --cov-report=
+        run: uv run pytest -n auto --cov --cov-fail-under=0 --cov-report=
 
+      # Runs even when the SQLite run failed, so the HTML report below always exists.
       - name: Run tests on PostgreSQL and check 100% coverage
+        if: ${{ !cancelled() }}
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres:agropilot-local-test@127.0.0.1:5435/postgres
-        run: uv run pytest --cov --cov-append --cov-report=term --cov-report=html
+        run: uv run pytest -n auto --cov --cov-append --cov-report=term --cov-report=html
 
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-report
+          name: registry-coverage-report
           path: services/registry-service/htmlcov/
 
-  audit:
+  registry-audit:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -69,4 +73,55 @@ jobs:
 
       - name: Audit dependencies
         run: uv audit --locked --preview-features audit-command
-        
+
+  # No database and no network: the tests replace Open-Meteo with a fake (MockTransport).
+  weather-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/weather-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests and check 100% coverage
+        run: uv run pytest -n auto --cov --cov-report=term --cov-report=html
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: weather-coverage-report
+          path: services/weather-service/htmlcov/
+
+  # No database and no network: the tests replace registry-service and weather-service with fakes.
+  planner-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/planner-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests and check 100% coverage
+        run: uv run pytest -n auto --cov --cov-report=term --cov-report=html
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: planner-coverage-report
+          path: services/planner-service/htmlcov/
