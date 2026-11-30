@@ -141,16 +141,25 @@ Every test runs offline: the other services and Open-Meteo are replaced by fakes
 | `registry-service` | `uv run pytest` | The API on SQLite. For PostgreSQL and the 100% coverage over both, see its [README](services/registry-service/README.md#7-run-tests--coverage). |
 | `weather-service` | `uv run pytest --cov` | All tests, 100% branch coverage |
 | `planner-service` | `uv run pytest --cov` | All tests, including the skill's worked examples, 100% branch coverage |
-| `frontend` | `npm run build && npm run lint` | Production build and ESLint (there are no frontend tests) |
+| `frontend` | `npm run build && npm run lint` | Production build and ESLint |
+| UI test (whole system) | `bash .github/e2e/start_stack.sh`, then `npx playwright test` in `services/frontend` | A real browser opens `/`, then North block, and sees today's recommendation. See the frontend [README](services/frontend/README.md#ui-test). |
 
 The performance checks (NFR-1.1, NFR-2.2, NFR-2.3) are described in the registry and weather READMEs.
 
 ## Continuous integration and deployment
 
-- **CI:** every pull request into `main` runs [`registry-service.yaml`](.github/workflows/registry-service.yaml):
-  the registry tests on SQLite and PostgreSQL with 100% branch coverage, and a dependency vulnerability audit. The
-  `protect-main` ruleset requires a pull request and both jobs to pass. weather-service, planner-service and the
-  frontend have no CI workflow yet; run their checks locally (above).
+- **CI:** every pull request into `main` runs [`ci.yaml`](.github/workflows/ci.yaml). Its jobs run at the same time:
+  - `registry-test`, `weather-test`, `planner-test`: each suite in parallel (`pytest -n auto`) with 100% branch
+    coverage (the registry on SQLite and PostgreSQL together). The HTML coverage report is uploaded as an artifact,
+    also when tests fail.
+  - `python-audit`, `frontend-audit`: `uv audit` and `npm audit` through
+    [`.github/audit/audit_gate.py`](.github/audit/audit_gate.py), which fails only on a critical advisory (uv's report
+    has no severity, so each id is looked up in OSV). Fixture reports in `.github/audit/fixtures/` prove that a
+    critical finding fails and a high one passes.
+  - `ui-test`: the Playwright test against the whole system, started by
+    [`.github/e2e/start_stack.sh`](.github/e2e/start_stack.sh) with a fake Open-Meteo and no AWS.
+
+  The `protect-main` ruleset requires a pull request and all six jobs to pass.
 - **CD:** every push to `main` runs [`deploy.yaml`](.github/workflows/deploy.yaml). It connects to the EC2 server
   over SSH, checks out exactly that commit, and runs [`deploy/deploy.sh`](deploy/deploy.sh), which sets up the
   instance, deploys the whole system and ends with health checks (see [How a deploy works](#how-a-deploy-works)).
