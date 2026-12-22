@@ -20,7 +20,7 @@ Errors use FastAPI's default format, for example `{"detail": "Plot not found"}`.
 | Tool | Needed for | Check |
 | --- | --- | --- |
 | [uv](https://docs.astral.sh/uv/) | everything | `uv --version` |
-| `sqlite3` command-line tool | creating the SQLite database, and the tests | `sqlite3 --version` (preinstalled on macOS) |
+| `sqlite3` command-line tool | creating the SQLite database, and the tests | `sqlite3 --version` (preinstalled on macOS; on Ubuntu: `sudo apt install sqlite3`) |
 | `curl` | the checks in this guide | `curl --version` |
 | Docker | PostgreSQL only: production, PostgreSQL tests, PostgreSQL benchmark | `docker info` |
 | AWS CLI with your own credentials, and an S3 bucket | plot photos only (the tests don't need them) | `aws sts get-caller-identity` |
@@ -332,7 +332,7 @@ This sends as many requests as 50 parallel connections can, to find limits and e
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `registry.db already exists and was not changed` | The safety check in `seed_registry.sh` | Nothing to fix: the existing file and its data are kept. Start the service as usual. |
-| `sqlite3 is not installed.` | The `sqlite3` command-line tool is missing | Install it, then run the script again. |
+| `sqlite3 is not installed.` | The `sqlite3` command-line tool is missing | Install it (Ubuntu: `sudo apt install sqlite3`), then run the script again. |
 | `address already in use` when starting uvicorn | Another process uses the port | Stop the other server (`Ctrl+C` in its terminal), or find it with `lsof -i :8000`. Ports 8001 and 8002 belong to weather-service and planner-service. |
 | Data routes return `503` `{"detail":"Database unavailable"}` | The database cannot be reached: the SQLite file is missing, or the PostgreSQL container is stopped, or the password or database name in `.env` is wrong | SQLite: `bash seed_registry.sh`. PostgreSQL: `docker start agropilot-pg`, then check `DATABASE_URL` in `.env`. |
 | Data routes return `500 Internal Server Error` on SQLite | The file exists but has no tables (for example, an empty file) | Do not delete the file: it may hold data. Check which file the startup log's `Database:` line names. To work with fresh data, seed a separate file and run against it (see the end of [Configuration](#6-configuration)). |
