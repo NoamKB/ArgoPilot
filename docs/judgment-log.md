@@ -243,3 +243,14 @@ Significant engineering decisions made during AI-assisted development of AgroPil
 - **Decision:** The pipeline creates PostgreSQL and loads `--demo` only when `farms` is empty. The extra farms and plots, excluding the empty "Persistence check farm", are copied once by hand with a guarded SQL file. The file runs in one transaction, refuses unless the target is exactly the seed, and checks for 6 farms and 26 plots. `registry.db` stays on EC2 as a backup.
 - **Reasoning:** The data already reproduced by the seed needs no code. The demo plots are useful, but they are demo data, not production data, so they stay out of the recurring pipeline.
 - **Tradeoffs:** After a full rebuild, the import file must be applied again by hand. Switching back to SQLite would show only the seed, without the imported plots or anything written to PostgreSQL afterwards.
+
+## JL-023: Keep the seed unchanged; move only North block into season as a separate step
+
+- **Date:** 2026-12-22
+- **Assignment:** P3 — CI/CD for the full stack
+- **Context:** P3 asks to read today's plan for North block, but the seed's planting dates are fixed and all four demo plots are out of season. JL-015 kept the seed unchanged and added in-season plots through the API.
+- **AI recommendation:** Keep the seed and change North block's planting date with one `PATCH`. For a new server, `deploy.sh` makes the same change right after it loads the demo data into an empty database.
+- **Alternatives:** Relative dates in the seed, set aside because FR-2.2 requires the same 15 seed rows. A second plot named "North block", set aside because two plots with one name are confusing. Plans after the season, set aside because they need invented Kc values (JL-020).
+- **Decision:** Follow the recommendation: North block is moved into season, and the other three plots stay out of season. Existing databases are never changed by the deploy.
+- **Reasoning:** One in-season plot and three out-of-season plots demonstrate both the normal plan and the `409 PLOT_OUT_OF_SEASON` response.
+- **Tradeoffs:** The date works for about 16 weeks, then the `PATCH` must be run again. Production already has data, so its North block needs the `PATCH` once by hand.
