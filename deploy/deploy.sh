@@ -94,6 +94,10 @@ log "registry-service: database"
 farms=$(sudo docker exec "$PG_CONTAINER" psql -U postgres -d registry -tAc 'SELECT count(*) FROM farms')
 if [ "$farms" = 0 ]; then
   .venv/bin/python -m scripts.setup_postgres --demo
+  # The seed's planting dates are fixed and their seasons are over, so a new instance would have no
+  # plan to show. Move North block into season (planted 60 days ago); the seed itself is unchanged.
+  sudo docker exec "$PG_CONTAINER" psql -U postgres -d registry -v ON_ERROR_STOP=1 -c \
+    "UPDATE plots SET planting_date = to_char(CURRENT_DATE - 60, 'YYYY-MM-DD') WHERE id = 'c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002'"
 else
   echo "$farms farms exist; demo data not loaded."
 fi

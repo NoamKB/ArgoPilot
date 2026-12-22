@@ -63,8 +63,8 @@ curl 'http://127.0.0.1:8002/v1/plots/<plot id>/plan?days=7' | jq .
 ```
 
 The four seed plots were planted in February to May 2026 and their seasons are over, so each gets `409
-PLOT_OUT_OF_SEASON`. To get a plan, add a plot planted 60 days ago, as in
-[Get a plan](../../README.md#get-a-plan-add-a-plot-that-is-in-season) in the root README, and use its id.
+PLOT_OUT_OF_SEASON`. To get a plan, move North block into season with the command in the
+[root README](../../README.md#see-todays-recommendation-for-north-block), and use its id.
 
 This example is a plot with the values of the seed plot "West block" (tomato on sand, 1,500 m², 0.6 L/h emitters) at
 mid-season, with the forecast of worked example Case 3. It is the response that `tests/test_plan.py` checks. Day 6 is

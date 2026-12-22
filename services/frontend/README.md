@@ -32,7 +32,7 @@ Every page also shows whether registry-service, weather-service and planner-serv
 
 | Tool | Check |
 | --- | --- |
-| Node.js 24, the version in the repo's `.nvmrc` (Next.js 16 needs at least 20.9). With [nvm](https://github.com/nvm-sh/nvm), `nvm use` picks it, and `nvm install` installs it first | `node --version` |
+| Node.js 24, the version in the repo's `.nvmrc` (Next.js 16 needs at least 20.9). With [nvm](https://github.com/nvm-sh/nvm), `nvm install` installs it once, and `nvm use` picks it later | `node --version` |
 | npm (comes with Node.js) | `npm --version` |
 | registry-service (8000), weather-service (8001) and planner-service (8002), running. Start them as in the [root README](../../README.md#run-the-whole-system-locally) | `curl http://127.0.0.1:8002/health` |
 
@@ -40,15 +40,17 @@ Every page also shows whether registry-service, weather-service and planner-serv
 
 ```bash
 cd services/frontend
-nvm use                         # Node 24
-npm install                     # first time, and after package.json changes
+nvm install                     # first time: Node 24 from .nvmrc; later: nvm use
+npm ci                          # first time, and after package-lock.json changes
 cp .env.example .env.local      # first time only; .env.local is git-ignored
 npm run dev                     # http://localhost:3000
 ```
 
 Open http://localhost:3000. You should see two farms with four plots, and a status line with all three services
-`up`. The four demo plots are out of season, so their pages say "No plan for this plot". To see a plan, add an
-in-season plot as in [Get a plan](../../README.md#get-a-plan-add-a-plot-that-is-in-season) in the root README.
+`up`. The four demo plots are out of season, so their pages say "No plan for this plot". To see a plan, move North
+block into season with the command in the [root README](../../README.md#see-todays-recommendation-for-north-block).
+
+Use `npm ci`, not `npm install`: it installs exactly the versions in `package-lock.json` and never changes the file.
 
 Checks:
 
@@ -62,17 +64,18 @@ npm run lint                    # ESLint
 One Playwright test, [`tests/grower-flow.spec.ts`](tests/grower-flow.spec.ts), follows the grower's path in a real
 browser: open `/`, open North block, and see today's recommendation ("Water for … minutes" or "No irrigation today").
 It needs the whole system. [`.github/e2e/start_stack.sh`](../../.github/e2e/start_stack.sh) starts it on ports 8000–8002
-and 3000, with a fake Open-Meteo and a throwaway SQLite registry in which North block is in season:
+and 3000, with a fake Open-Meteo and a throwaway SQLite registry in which North block is in season. It needs the
+installed dependencies (`npm ci`), and never touches your own database:
 
 ```bash
-# Terminal 1, from the repository root (stop anything on ports 8000-8002 and 3000 first)
+# Terminal 1, from the repository root. First stop your own services: they use the same ports
 nvm use
 bash .github/e2e/start_stack.sh          # wait for "Stack is up"; Ctrl+C stops everything
 
 # Terminal 2
 cd services/frontend
 nvm use
-npx playwright install chromium          # first time only
+npx playwright install chromium          # first time only; on Linux: npx playwright install --with-deps chromium
 npx playwright test                      # or --ui to watch every step
 ```
 
@@ -86,7 +89,7 @@ script and uploads the report as the `playwright-report` artifact.
 | `npm run dev` fails with a Node.js version error | The shell's Node.js is too old | `nvm use` in this folder (`nvm install` first if nvm says the version is not installed). |
 | `npm run dev` says a server is already running and prints its address | Next.js runs one dev server per folder | Use the server it names, or stop it (`Ctrl+C` in its terminal) and start again. |
 | The status line shows a service `down` | That service isn't running, or `.env.local` has the wrong URL | Start the service, and check the URLs in `.env.local`. |
-| A plot page says "No plan for this plot" | The plot is outside its growing season (planner `409`) | Expected for the demo plots. A `?soil` value doesn't change it, because the season comes from the planting date. Add an in-season plot (see above). |
+| A plot page says "No plan for this plot" | The plot is outside its growing season (planner `409`) | Expected for the demo plots. A `?soil` value doesn't change it, because the season comes from the planting date. Move North block into season (see [Run](#run)). |
 | "Something went wrong" on every page | A variable is missing from `.env.local` | The `npm run dev` terminal names it. Copy it from `.env.example`. |
 
 ## Configuration

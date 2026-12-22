@@ -42,14 +42,23 @@ calls the services from the server.
 
 ### Prerequisites
 
+macOS or Linux, with:
+
 | Tool | Check |
 | --- | --- |
 | [uv](https://docs.astral.sh/uv/) (installs Python 3.12 by itself) | `uv --version` |
-| `sqlite3` command-line tool (preinstalled on macOS) | `sqlite3 --version` |
+| `sqlite3` command-line tool (preinstalled on macOS; on Ubuntu: `sudo apt install sqlite3`) | `sqlite3 --version` |
 | Node.js 24, through [nvm](https://github.com/nvm-sh/nvm) or installed directly | `node --version` |
-| `curl`, and optionally [`jq`](https://jqlang.org/) to format JSON | `curl --version` |
+| `git`, `curl`, and optionally [`jq`](https://jqlang.org/) to format JSON | `curl --version` |
 | Internet access (weather-service calls Open-Meteo; no API key needed) | — |
 | Optional, for plot photos only: the AWS CLI with your own credentials, and an S3 bucket | `aws sts get-caller-identity` |
+
+### Get the code
+
+```bash
+git clone https://github.com/NoamKB/ArgoPilot.git
+cd ArgoPilot
+```
 
 ### Start the services
 
@@ -84,8 +93,8 @@ uv run uvicorn main:app --host 127.0.0.1 --port 8002
 
 ```bash
 cd services/frontend
-nvm use                                   # Node 24 from .nvmrc (skip if Node 24 is your default)
-npm install && cp .env.example .env.local # first time
+nvm install                               # Node 24 from .nvmrc; later: nvm use (skip both if you don't use nvm)
+npm ci && cp .env.example .env.local      # first time
 npm run dev
 ```
 
@@ -109,26 +118,36 @@ curl http://127.0.0.1:8002/health
 Then open http://localhost:3000. It lists two farms with four plots, and the status line at the top shows the three
 services as up.
 
-### Get a plan: add a plot that is in season
+### See today's recommendation for North block
 
-The four demo plots were planted in early 2026, and their growing seasons are over. Their pages say **"No plan for
-this plot"**. That is the correct answer, not a bug: there is no irrigation plan outside the season.
+The four demo plots have fixed planting dates in early 2026, so their growing seasons are over. That lets you see both
+answers the planner can give.
 
-To see a plan, add a tomato plot planted 60 days ago:
+**1. Out of season: no plan.** Open http://localhost:3000 and click any demo plot, for example **East block**. The page
+says "No plan for this plot", which is correct: there is no irrigation plan outside the season. The planner's own answer
+is `409`:
 
 ```bash
-PLANTED=$(date -v-60d +%F)                # macOS; on Linux: date -d '60 days ago' +%F
-curl -X POST http://127.0.0.1:8000/v1/plots -H "Content-Type: application/json" -d "{\"farm_id\": \"b7e2c0a0-3c1d-4f0a-9a11-0c5d2e6f1001\", \"name\": \"Demo in-season plot\", \"area_m2\": 1000, \"crop_id\": \"tomato\", \"planting_date\": \"$PLANTED\", \"soil_id\": \"loam\", \"row_spacing_m\": 1.5, \"emitter_spacing_m\": 0.4, \"emitter_id\": \"dripnet-pc-1.0\", \"lat\": 31.25, \"lon\": 34.79}"
+curl -i http://127.0.0.1:8002/v1/plots/d9a4e2c1-5e3f-4b6a-9c33-2e7f4a803003/plan
+# HTTP/1.1 409 Conflict … {"code":"PLOT_OUT_OF_SEASON","detail":"The plot is outside its growing season."}
 ```
 
-The answer is the new plot, with its `id`. Reload http://localhost:3000 and open "Demo in-season plot": it shows
-today's recommendation and the 7-day plan.
+**2. In season: a recommendation.** Move North block into season by setting its planting date to 60 days ago (macOS and
+Linux):
 
+```bash
+PLANTED=$(date -v-60d +%F 2>/dev/null || date -d '60 days ago' +%F)
+curl -X PATCH http://127.0.0.1:8000/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002 -H "Content-Type: application/json" -d "{\"planting_date\": \"$PLANTED\"}"
+```
+
+Now open **North block**: it shows today's recommendation ("Water for … minutes" or "No irrigation today") and the
+7-day plan. The other three plots stay out of season.
+
+- The command changes only this demo plot's date, in your local database. The date works for about 16 weeks; then run
+  the command again.
 - The plan assumes the soil is full this morning, so the first days often need no water. To see a watering day, set a
   lower starting level in the form below the plan, for example 40%.
-- The same plan as JSON: `curl "http://127.0.0.1:8002/v1/plots/<the new id>/plan" | jq .`
-- To remove the plot: `curl -X DELETE http://127.0.0.1:8000/v1/plots/<the new id>`. Running the `POST` twice gives
-  `409`, because the farm already has a plot with that name.
+- The same plan as JSON: `curl http://127.0.0.1:8002/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002/plan`
 
 ## Run the tests
 
@@ -141,7 +160,7 @@ Add `-n auto` to any `pytest` command to run the suite in parallel, as CI does.
 | `weather-service` | `uv run pytest --cov` | All tests, 100% branch coverage |
 | `planner-service` | `uv run pytest --cov` | All tests, including worked examples of the irrigation formulas, 100% branch coverage |
 | `frontend` | `npm run build && npm run lint` | Production build and ESLint |
-| UI test (whole system) | `bash .github/e2e/start_stack.sh`, then `npx playwright test` in `services/frontend` | A real browser opens `/`, then North block, and sees today's recommendation. See the frontend [README](services/frontend/README.md#ui-test). |
+| UI test (whole system) | Follow the frontend [README](services/frontend/README.md#ui-test). Stop your running services first: the test starts its own on the same ports. | A real browser opens `/`, then North block, and sees today's recommendation |
 
 Performance benchmarks are described in the registry and weather READMEs.
 
@@ -155,6 +174,9 @@ and all six must pass before a merge:
 | `registry-test`, `weather-test`, `planner-test` | The service's tests, with 100% branch coverage. The coverage report is on the run's **Summary** page, also when tests fail. |
 | `python-audit`, `frontend-audit` | Known security issues in the dependencies. Only a critical one fails the job ([`audit_gate.py`](.github/audit/audit_gate.py)). |
 | `ui-test` | A real browser opens the app and reads today's plan for North block, with a fake weather provider ([`start_stack.sh`](.github/e2e/start_stack.sh)). |
+
+An audit job can turn red with no change in the code, because new security advisories are published all the time. The
+job's log names the package: update it in the lockfile.
 
 **CD.** Every merge into `main` runs [`deploy.yaml`](.github/workflows/deploy.yaml), which deploys the whole system to
 the EC2 server and checks that every service answers (see [How a deploy works](#how-a-deploy-works)).
@@ -194,7 +216,8 @@ Good to know:
 
 - The service definitions are in [`deploy/systemd/`](deploy/systemd/). Change them there, not on the server: every
   deploy overwrites the server's copy.
-- Existing data is never changed. The demo farms and plots are loaded only into an empty database.
+- Existing data is never changed. The demo farms and plots are loaded only into an empty database, and North block is
+  then moved into season. A new instance therefore shows one plot with a recommendation and three out of season.
 - Plot photos go to the S3 bucket `noam-agropilot-photos` (`us-east-1`). The instance holds no AWS keys: an IAM role
   attached to it allows only uploading and downloading in that bucket. Without the role, the photo routes answer `503`.
 
