@@ -160,3 +160,12 @@ def live_server(seeded_db):
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+@pytest.fixture
+def conn(seeded_db):
+    """A connection to a fresh database: catalogues only, no farms or plots."""
+    with get_engine(seeded_db).connect() as connection:
+        connection.execute(text("DELETE FROM plots"))
+        connection.execute(text("DELETE FROM farms"))
+        yield connection
