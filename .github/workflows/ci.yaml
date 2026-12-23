@@ -7,17 +7,25 @@ on:
     branches: [main]
 
 jobs:
-  registry-test:
+  # The whole suite once per database. registry-test below checks coverage over both runs.
+  registry-matrix:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [sqlite, postgres]
+    env:
+      COVERAGE_FILE: .coverage.${{ matrix.backend }}
     defaults:
       run:
         working-directory: services/registry-service
 
-    # A throwaway PostgreSQL for the second test run, like the local agropilot-test-pg container.
+    # A throwaway PostgreSQL for the postgres run, like the local agropilot-test-pg container.
+    # An empty image means GitHub does not start the service, so the sqlite run has none.
     # Its password is the documented test password, not a secret.
     services:
       postgres:
-        image: postgres:17
+        image: ${{ matrix.backend == 'postgres' && 'postgres:17' || '' }}
         env:
           POSTGRES_PASSWORD: agropilot-local-test
         ports:
@@ -41,16 +49,68 @@ jobs:
       - name: Verify Python version
         run: uv run python --version
 
-      # Coverage is checked over both runs: some lines run only on SQLite, others only on PostgreSQL.
+      # Coverage is checked in the combined third job
       - name: Run tests on SQLite
+        if: matrix.backend == 'sqlite'
         run: uv run pytest -n auto --cov --cov-fail-under=0 --cov-report=
 
-      # Runs even when the SQLite run failed, so the HTML report below always exists.
-      - name: Run tests on PostgreSQL and check 100% coverage
-        if: ${{ !cancelled() }}
+      - name: Run tests on PostgreSQL
+        if: matrix.backend == 'postgres'
         env:
           TEST_DATABASE_URL: postgresql+psycopg://postgres:agropilot-local-test@127.0.0.1:5435/postgres
-        run: uv run pytest -n auto --cov --cov-append --cov-report=term --cov-report=html
+        run: uv run pytest -n auto --cov --cov-fail-under=0 --cov-report=
+
+      - name: Upload raw coverage data
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: registry-coverage-${{ matrix.backend }}
+          path: services/registry-service/.coverage.${{ matrix.backend }}
+          include-hidden-files: true
+          if-no-files-found: error
+
+  # Combines the coverage of both database runs and requires 100%. It is named registry-test
+  # because protect-main requires that check. always(): a skipped required check counts as passed,
+  # so this job must run, and fail, even when a test run fails.
+  registry-test:
+    needs: registry-matrix
+    if: always()
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/registry-service
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Download coverage data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: registry-coverage-*
+          merge-multiple: true
+          path: services/registry-service
+
+      # combine succeeds with only one of the files, so check that each run's data arrived.
+      - name: Check both coverage files
+        run: |
+          test -s .coverage.sqlite
+          test -s .coverage.postgres
+
+      - name: Combine coverage
+        run: uv run coverage combine
+
+      # --fail-under=0: the report is built even below 100%, and the next step does the check.
+      - name: Build HTML report
+        run: uv run coverage html --fail-under=0
+
+      - name: Check 100% coverage
+        run: uv run coverage report
 
       - name: Upload coverage report
         if: always()
@@ -58,6 +118,10 @@ jobs:
         with:
           name: registry-coverage-report
           path: services/registry-service/htmlcov/
+
+      - name: Fail if a test run failed
+        if: always() && needs.registry-matrix.result != 'success'
+        run: exit 1
 
   # Fails only on a critical advisory. uv audit fails on any advisory and its report has no
   # severity, so its JSON report goes through .github/audit/audit_gate.py, which looks each id up

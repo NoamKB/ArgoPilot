@@ -166,12 +166,12 @@ Performance benchmarks are described in the registry and weather READMEs.
 
 ## Continuous integration and deployment
 
-**CI.** Every pull request into `main` runs [`ci.yaml`](.github/workflows/ci.yaml). Its six jobs run at the same time,
-and all six must pass before a merge:
+**CI.** Every pull request into `main` runs [`ci.yaml`](.github/workflows/ci.yaml). Six checks must pass
+before a merge:
 
 | Job | What it checks |
 | --- | --- |
-| `registry-test`, `weather-test`, `planner-test` | The service's tests, with 100% branch coverage. The coverage report is on the run's **Summary** page, also when tests fail. |
+| `registry-test`, `weather-test`, `planner-test` | The service's tests, with 100% branch coverage. The coverage report is on the run's **Summary** page, also when tests fail. The registry's tests run first in `registry-matrix`, once on SQLite and once on PostgreSQL; `registry-test` combines their coverage and fails if either run failed. |
 | `python-audit`, `frontend-audit` | Known security issues in the dependencies. Only a critical one fails the job ([`audit_gate.py`](.github/audit/audit_gate.py)). |
 | `ui-test` | A real browser opens the app and reads today's plan for North block, with a fake weather provider ([`start_stack.sh`](.github/e2e/start_stack.sh)). |
 
