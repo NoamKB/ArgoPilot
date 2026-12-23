@@ -5,6 +5,8 @@ name: ci
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 jobs:
   # The whole suite once per database. registry-test below checks coverage over both runs.
@@ -123,6 +125,55 @@ jobs:
         if: always() && needs.registry-matrix.result != 'success'
         run: exit 1
 
+  registry-image:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/registry-service
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Build Docker image
+        run: docker build -t registry-service:ci .
+
+      - name: Run Docker image
+        run: docker run -d --name registry-service -p 127.0.0.1:8000:8000 registry-service:ci 
+      
+        # docker run -d succeeds even if the app crashes, so wait for a real answer.
+      - name: Wait for service to be ready
+        run: |
+          if timeout 30s bash -c '
+            until curl -sf http://127.0.0.1:8000/health; do
+              sleep 1
+            done
+          '; then
+            exit 0
+          fi
+
+          docker logs registry-service
+          exit 1
+
+      - name: Login to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login \
+            --username "$DOCKERHUB_USERNAME" \
+            --password-stdin
+
+      - name: Tag and push Docker image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          IMAGE="$DOCKERHUB_USERNAME/registry-service:$GITHUB_SHA"
+          docker tag registry-service:ci "$IMAGE"
+          docker push "$IMAGE"
+          
   # Fails only on a critical advisory. uv audit fails on any advisory and its report has no
   # severity, so its JSON report goes through .github/audit/audit_gate.py, which looks each id up
   # in OSV. A high finding is printed and the job stays green.
