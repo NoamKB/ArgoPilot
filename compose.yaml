@@ -44,5 +44,19 @@ services:
       - registry
       - weather   
 
+  frontend:
+    image: ${DOCKERHUB_USER}/frontend:v1
+    platform: linux/amd64
+    environment:
+      REGISTRY_URL: http://registry:8000
+      WEATHER_URL: http://weather:8001
+      PLANNER_URL: http://planner:8002
+    ports:
+      - "3000:3000"
+    depends_on:
+      - registry
+      - weather
+      - planner
+
 volumes:
   pgdata:
