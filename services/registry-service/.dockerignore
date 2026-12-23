@@ -1,0 +1,8 @@
+*
+!pyproject.toml
+!uv.lock
+!*.py
+!routers
+!repositories
+!scripts/setup_postgres.py
+**/__pycache__
