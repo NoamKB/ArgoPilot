@@ -125,34 +125,58 @@ jobs:
         if: always() && needs.registry-matrix.result != 'success'
         run: exit 1
 
-  registry-image:
+  # One run per service: build the image, start it and wait for an answer. Only main pushes it.
+  service-image:
+    name: ${{ matrix.service }}-image
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: registry-service
+            port: 8000
+            path: /health
+          - service: weather-service
+            port: 8001
+            path: /health
+          - service: planner-service
+            port: 8002
+            path: /health
+          # The frontend has no /health, so its home page is the check.
+          - service: frontend
+            port: 3000
+            path: /
     defaults:
       run:
-        working-directory: services/registry-service
+        working-directory: services/${{ matrix.service }}
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build Docker image
-        run: docker build -t registry-service:ci .
+        run: docker build -t ${{ matrix.service }}:ci .
 
+      # weather-service and planner-service stop at startup without their settings.
       - name: Run Docker image
-        run: docker run -d --name registry-service -p 127.0.0.1:8000:8000 registry-service:ci 
-      
-        # docker run -d succeeds even if the app crashes, so wait for a real answer.
+        run: |
+          docker run -d --name ${{ matrix.service }} \
+            --env-file .env.example \
+            -p 127.0.0.1:${{ matrix.port }}:${{ matrix.port }} \
+            ${{ matrix.service }}:ci
+
+      # docker run -d succeeds even if the app crashes, so wait for a real answer.
       - name: Wait for service to be ready
         run: |
           if timeout 30s bash -c '
-            until curl -sf http://127.0.0.1:8000/health; do
+            until curl -sf -o /dev/null http://127.0.0.1:${{ matrix.port }}${{ matrix.path }}; do
               sleep 1
             done
           '; then
             exit 0
           fi
 
-          docker logs registry-service
+          docker logs ${{ matrix.service }}
           exit 1
 
       - name: Login to Docker Hub
@@ -170,10 +194,10 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          IMAGE="$DOCKERHUB_USERNAME/registry-service:$GITHUB_SHA"
-          docker tag registry-service:ci "$IMAGE"
+          IMAGE="$DOCKERHUB_USERNAME/${{ matrix.service }}:$GITHUB_SHA"
+          docker tag ${{ matrix.service }}:ci "$IMAGE"
           docker push "$IMAGE"
-          
+
   # Fails only on a critical advisory. uv audit fails on any advisory and its report has no
   # severity, so its JSON report goes through .github/audit/audit_gate.py, which looks each id up
   # in OSV. A high finding is printed and the job stays green.
