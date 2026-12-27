@@ -1,11 +1,11 @@
 name: deploy
 
 on:
-  # A merge to main deploys that commit to production.
-  push:
-    branches: [main]
-  # A manual run deploys the chosen branch's commit to another instance, such as a temporary
-  # clean instance for testing. Both inputs are required, so it never falls back to production.
+  # The last job of ci.yaml calls this after a merge to main, to deploy that commit to production.
+  workflow_call:
+  # A manual run deploys to another instance, such as a temporary clean instance for testing. It
+  # uses the chosen branch's compose.yaml and deploy.sh, and images that are already on Docker Hub.
+  # All inputs are required, so it never falls back to production.
   workflow_dispatch:
     inputs:
       host:
@@ -14,6 +14,10 @@ on:
         type: string
       fingerprint:
         description: "That instance's ECDSA host key fingerprint, the full SHA256:... value"
+        required: true
+        type: string
+      image_tag:
+        description: "Image tag to deploy: the full SHA of a commit on main"
         required: true
         type: string
 
@@ -27,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      # On a push, inputs is empty, so production's fingerprint from the repository variable is used.
+      # When ci.yaml calls this, inputs is empty, so production's values are used.
       HOST_FINGERPRINT: ${{ inputs.fingerprint || vars.EC2_HOST_FINGERPRINT }}
     steps:
       # ssh-action skips host-key verification when fingerprint is empty, so refuse to connect without one.
@@ -39,29 +43,33 @@ jobs:
           fi
 
       # Actions are pinned to a full commit SHA: a tag can be moved, a commit cannot.
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The server needs no code: the images come from Docker Hub.
+      - name: Copy compose.yaml and the deploy script
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        with:
+          host: ${{ inputs.host || secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          fingerprint: ${{ env.HOST_FINGERPRINT }}
+          source: compose.yaml,deploy/deploy.sh
+          target: /home/ubuntu/agropilot
+
       - name: Deploy over SSH
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
         with:
           host: ${{ inputs.host || secrets.EC2_HOST }}
-          envs: POSTGRES_PASSWORD
+          envs: POSTGRES_PASSWORD,DOCKERHUB_USER,AWS_S3_BUCKET,AWS_REGION,IMAGE_TAG
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           fingerprint: ${{ env.HOST_FINGERPRINT }}
           command_timeout: 20m
-          # Only the bootstrap lives here: what must happen before the repository is on the
-          # instance. Everything else is in deploy/deploy.sh, versioned with the commit it deploys.
-          script: |
-            set -e
-            if ! command -v git >/dev/null; then
-              sudo apt-get update
-              sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y git
-            fi
-            if [ ! -d /home/ubuntu/ArgoPilot/.git ]; then
-              git clone https://github.com/${{ github.repository }}.git /home/ubuntu/ArgoPilot
-            fi
-            cd /home/ubuntu/ArgoPilot
-            git fetch origin ${{ github.sha }}
-            git reset --hard ${{ github.sha }}
-            bash deploy/deploy.sh
+          script: bash /home/ubuntu/agropilot/deploy/deploy.sh
