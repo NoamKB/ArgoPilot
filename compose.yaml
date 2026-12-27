@@ -11,10 +11,12 @@ services:
       test: ["CMD-SHELL", "pg_isready -U agropilot -d registry"]
       interval: 2s
       retries: 15
+    restart: unless-stopped
 
   registry:
-    image: ${DOCKERHUB_USER}/registry-service:v1
+    image: ${DOCKERHUB_USER}/registry-service:${IMAGE_TAG:?IMAGE_TAG is not set}
     platform: linux/amd64
+    restart: unless-stopped
     env_file: ./services/registry-service/.env
     environment:
       DATABASE_URL: postgresql+psycopg://agropilot:${POSTGRES_PASSWORD}@db:5432/registry
@@ -25,17 +27,32 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    
 
   weather:
-    image: ${DOCKERHUB_USER}/weather-service:v1
+    image: ${DOCKERHUB_USER}/weather-service:${IMAGE_TAG:?IMAGE_TAG is not set}
     platform: linux/amd64
+    restart: unless-stopped
     env_file: ./services/weather-service/.env
     ports:
       - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   planner:
-    image: ${DOCKERHUB_USER}/planner-service:v1
+    image: ${DOCKERHUB_USER}/planner-service:${IMAGE_TAG:?IMAGE_TAG is not set}
     platform: linux/amd64
+    restart: unless-stopped
     env_file: ./services/planner-service/.env
     environment:
       REGISTRY_URL: http://registry:8000
@@ -44,11 +61,18 @@ services:
       - "127.0.0.1:8002:8002"
     depends_on:
       - registry
-      - weather   
+      - weather 
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s  
 
   frontend:
-    image: ${DOCKERHUB_USER}/frontend:v1
+    image: ${DOCKERHUB_USER}/frontend:${IMAGE_TAG:?IMAGE_TAG is not set}
     platform: linux/amd64
+    restart: unless-stopped
     environment:
       REGISTRY_URL: http://registry:8000
       WEATHER_URL: http://weather:8001
@@ -59,6 +83,12 @@ services:
       - registry
       - weather
       - planner
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
 volumes:
   pgdata:
