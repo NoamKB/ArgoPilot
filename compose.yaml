@@ -8,7 +8,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agropilot -d registry"]
+      # Over TCP: on its first start the image runs a temporary server on the Unix socket only,
+      # which would look ready too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U agropilot -d registry"]
       interval: 2s
       retries: 15
     restart: unless-stopped
@@ -32,7 +34,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
-    
 
   weather:
     image: ${DOCKERHUB_USER:?DOCKERHUB_USER is not set}/weather-service:${IMAGE_TAG:?IMAGE_TAG is not set}
