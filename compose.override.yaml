@@ -1,0 +1,5 @@
+# Local only: Compose loads this file automatically. The server uses its IAM role instead.
+services:
+  registry:
+    volumes:
+      - ~/.aws:/root/.aws:ro
