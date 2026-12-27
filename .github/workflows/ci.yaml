@@ -1,6 +1,7 @@
 name: ci
 
-# One pipeline for the whole system: every pull request into main runs these jobs, in parallel.
+# One pipeline for the whole system. Every pull request into main runs these jobs, in parallel.
+# After a merge they run again on main, push the images to Docker Hub, and deploy comes last.
 # Each test job runs its suite in parallel too (pytest -n auto): every test has its own database and cache.
 on:
   pull_request:
@@ -361,3 +362,11 @@ jobs:
         with:
           name: ui-test-service-logs
           path: ${{ runner.temp }}/stack/*.log
+
+  # Runs only on main, and only when every job above succeeded: the server gets exactly the images
+  # that this run tested and pushed.
+  deploy:
+    needs: [registry-test, service-image, python-audit, frontend-audit, weather-test, planner-test, ui-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yaml
+    secrets: inherit
