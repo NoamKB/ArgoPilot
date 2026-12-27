@@ -125,7 +125,7 @@ aws s3 ls s3://<your bucket>/ --recursive
 
 ## 5. Run with PostgreSQL
 
-Production is PostgreSQL 17 in the Docker container `agropilot-pg`: database `registry`, port 5436, data in the Docker volume `agropilot-pg-data`. It is separate from the throwaway container the tests use (`agropilot-test-pg`, port 5435).
+This runs the service without Docker, on PostgreSQL 17 in a local container named `agropilot-pg`: database `registry`, port 5436, data in the Docker volume `agropilot-pg-data`. Production runs PostgreSQL 17 with Docker Compose instead (see [deployment](../../docs/deployment.md)). This container is separate from the throwaway container the tests use (`agropilot-test-pg`, port 5435).
 
 ### First time (once per machine)
 
@@ -179,7 +179,7 @@ After the first-time setup, the counts are 2, 3, 4, 2, 4. Farms and plots grow a
 ### Keep the data safe
 
 - The data lives in the volume `agropilot-pg-data`. It survives service restarts, `docker stop` and `docker start agropilot-pg`, Docker restarts, and removing the container.
-- Only `docker volume rm agropilot-pg-data` deletes it. Do not run it unless you mean to lose all production data.
+- Only `docker volume rm agropilot-pg-data` deletes it. Do not run it unless you mean to lose all of this data.
 - If you recreate the container on the same volume, the old password and data stay. `POSTGRES_PASSWORD` and `POSTGRES_DB` only apply to an empty volume.
 
 ### Outage check (optional, changes no data)

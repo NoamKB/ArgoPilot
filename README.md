@@ -9,7 +9,7 @@ The system was built in three phases, each on top of the previous one:
 | --- | --- |
 | 1. Registry API | `registry-service`: farms, plots, and the crop, soil and emitter catalogues |
 | 2. Weather, planner and the daily plan | PostgreSQL for the registry, `weather-service`, `planner-service`, and the `frontend` |
-| 3. CI/CD and cloud deployment | One CI pipeline (tests of every service, a dependency audit, a browser test), automatic deploys of the whole system to AWS EC2 with rollback, and plot photos stored in S3 |
+| 3. CI/CD and cloud deployment | One CI pipeline (tests of every service, a dependency audit, a browser test, a Docker image per service), automatic deploys of the whole system to AWS EC2 with Docker Compose and rollback, and plot photos stored in S3 |
 
 ## How the system fits together
 
@@ -149,6 +149,21 @@ Now open **North block**: it shows today's recommendation ("Water for … minute
   lower starting level in the form below the plan, for example 40%.
 - The same plan as JSON: `curl http://127.0.0.1:8002/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002/plan`
 
+## Run it with Docker Compose instead
+
+[`compose.yaml`](compose.yaml) runs the whole system, with PostgreSQL, from the images on Docker Hub. It needs only
+Docker, and it uses the same ports as above, so stop those services first. From the repository root:
+
+```bash
+cp .env.example .env                      # first time: then set POSTGRES_PASSWORD and IMAGE_TAG in it
+docker compose run --rm registry python -m scripts.setup_postgres --demo   # first time: tables and demo data
+docker compose up -d --wait               # returns when all five services are healthy
+docker compose down                       # stop; the data stays in the pgdata volume (-v would delete it)
+```
+
+[`compose.override.yaml`](compose.override.yaml) is loaded automatically. It gives the registry read-only access to your
+`~/.aws` for plot photos. The server doesn't get this file: it uses its IAM role.
+
 ## Run the tests
 
 Every test runs offline: the other services, Open-Meteo and S3 are replaced by fakes, and no test reads your `.env`.
@@ -166,7 +181,7 @@ Performance benchmarks are described in the registry and weather READMEs.
 
 ## Continuous integration and deployment
 
-**CI.** Every pull request into `main` runs [`ci.yaml`](.github/workflows/ci.yaml). Six checks must pass
+**CI.** Every pull request into `main` runs [`ci.yaml`](.github/workflows/ci.yaml). Ten checks must pass
 before a merge:
 
 | Job | What it checks |
@@ -174,12 +189,14 @@ before a merge:
 | `registry-test`, `weather-test`, `planner-test` | The service's tests, with 100% branch coverage. The coverage report is on the run's **Summary** page, also when tests fail. The registry's tests run first in `registry-matrix`, once on SQLite and once on PostgreSQL; `registry-test` combines their coverage and fails if either run failed. |
 | `python-audit`, `frontend-audit` | Known security issues in the dependencies. Only a critical one fails the job ([`audit_gate.py`](.github/audit/audit_gate.py)). |
 | `ui-test` | A real browser opens the app and reads today's plan for North block, with a fake weather provider ([`start_stack.sh`](.github/e2e/start_stack.sh)). |
+| `registry-service-image`, `weather-service-image`, `planner-service-image`, `frontend-image` | The service's Docker image builds, starts and answers. After a merge, each one is also pushed to Docker Hub, tagged with the commit SHA. |
 
 An audit job can turn red with no change in the code, because new security advisories are published all the time. The
 job's log names the package: update it in the lockfile.
 
-**CD.** Every merge into `main` runs [`deploy.yaml`](.github/workflows/deploy.yaml), which deploys the whole system to
-one AWS EC2 server and checks that every service answers. The server, its settings, rollback and SSH access are
+**CD.** After a merge into `main`, `ci.yaml` runs again. When every job has passed, its last job calls
+[`deploy.yaml`](.github/workflows/deploy.yaml), which runs exactly those images on one AWS EC2 server with Docker Compose
+and checks that every service is healthy. The server, its settings, rollback and SSH access are
 described in [`docs/deployment.md`](docs/deployment.md).
 
 ## Documentation
