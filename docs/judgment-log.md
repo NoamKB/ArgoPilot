@@ -254,3 +254,25 @@ Significant engineering decisions made during AI-assisted development of AgroPil
 - **Decision:** Follow the recommendation: North block is moved into season, and the other three plots stay out of season. Existing databases are never changed by the deploy.
 - **Reasoning:** One in-season plot and three out-of-season plots demonstrate both the normal plan and the `409 PLOT_OUT_OF_SEASON` response.
 - **Tradeoffs:** The date works for about 16 weeks, then the `PATCH` must be run again. Production already has data, so its North block needs the `PATCH` once by hand.
+
+## JL-024: Separate secrets, environment settings and fixed settings for the Compose deployment
+
+- **Date:** 2026-12-24
+- **Assignment:** Docker Compose tutorial exercise (during P3): Deploy with Compose
+- **Context:** The exercise says to write every `.env` on the server from Actions secrets. Most of the values, such as service URLs, timeouts and the S3 bucket name, are not secret.
+- **AI recommendation:** Keep only the database password in Actions secrets, and let the deploy script write the other values directly.
+- **Alternatives:** Every `.env` as an Actions secret, as the exercise says, set aside because changes to normal settings would not be visible in Git. The AI's version was changed because it did not separate values that depend on the environment from fixed ones.
+- **Decision:** Sensitive values are Actions secrets, non-sensitive values that depend on the environment (`AWS_S3_BUCKET`, `AWS_REGION`) are Actions variables, and fixed URLs and defaults are in `compose.yaml`. The deploy generates one `.env` for Compose.
+- **Reasoning:** Configuration and secrets are different things and belong in different places. The setup stays simple, without unnecessary variables or the same value kept in two places.
+- **Tradeoffs:** It intentionally differs from the exercise's wording, so the difference is documented in `docs/deployment.md`.
+
+## JL-025: Deploy as the last job of the CI run
+
+- **Date:** 2026-12-24
+- **Assignment:** Docker Compose tutorial exercise (during P3): Deploy with Compose
+- **Context:** The `ci` and `deploy` workflows started at the same time after a merge. With Compose, the server downloads the images that `ci` pushes, so a deploy could start before they exist or while tests are failing.
+- **AI recommendation:** `ci.yaml` calls `deploy.yaml` as its last job, only on `main` and only after every other job has passed.
+- **Alternatives:** Starting `deploy` when the `ci` run finishes (`workflow_run`), set aside because `deploy` would have to check by itself that `ci` succeeded and pick the right commit.
+- **Decision:** Follow the recommendation. The deploy uses the commit's SHA as the image tag.
+- **Reasoning:** Production must be deployed only after a successful CI run, and with exactly the commit that was tested.
+- **Tradeoffs:** If two merges are close together, the older run could finish last and deploy the older version. This is accepted as a documented limitation, because a fix would be overengineering for now.
